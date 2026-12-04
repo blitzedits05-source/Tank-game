@@ -71,6 +71,12 @@ app.post("/api/screenshot", auth, upload.single("image"), (req, res) => {
   latestImage = { mime: req.file.mimetype, data: req.file.buffer.toString("base64"), receivedAt: new Date().toISOString() };
   res.json({ ok: true, receivedAt: latestImage.receivedAt });
 });
+app.post("/api/screenshot-raw", auth, express.raw({ type: ["image/png", "image/jpeg"], limit: "8mb" }), (req, res) => {
+  if (!Buffer.isBuffer(req.body) || req.body.length === 0) return res.status(400).json({ error: "Send PNG/JPEG bytes as the request body" });
+  const mime = req.headers["content-type"];
+  latestImage = { mime, data: req.body.toString("base64"), receivedAt: new Date().toISOString() };
+  res.json({ ok: true, receivedAt: latestImage.receivedAt });
+});
 app.get("/api/latest", auth, (_req, res) => {
   res.json({
     image: latestImage ? `data:${latestImage.mime};base64,${latestImage.data}` : null,
