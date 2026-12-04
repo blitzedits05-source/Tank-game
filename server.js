@@ -38,7 +38,10 @@ app.get("/", (_req, res) => res.type("html").send(`<!doctype html><html lang="ru
   const statusEl = document.getElementById('status');
   const shotEl = document.getElementById('shot');
   const infoEl = document.getElementById('info');
-  connectButton.addEventListener('click', async () => {
+  const savedToken = localStorage.getItem('tankBridgeToken') || '';
+  if (savedToken) tokenInput.value = savedToken;
+
+  async function connect() {
     const t = tokenInput.value.trim();
     if (!t) { statusEl.textContent = 'Вставь токен'; return; }
     connectButton.disabled = true;
@@ -50,9 +53,11 @@ app.get("/", (_req, res) => res.type("html").send(`<!doctype html><html lang="ru
         cache: 'no-store'
       });
       if (!response.ok) {
+        localStorage.removeItem('tankBridgeToken');
         statusEl.textContent = 'Ошибка подключения: HTTP ' + response.status;
         return;
       }
+      localStorage.setItem('tankBridgeToken', t);
       const data = await response.json();
       statusEl.textContent = data.image ? 'Снимок получен: ' + data.receivedAt : 'Подключено. Снимков пока нет';
       if (data.image) shotEl.src = data.image;
@@ -62,7 +67,9 @@ app.get("/", (_req, res) => res.type("html").send(`<!doctype html><html lang="ru
     } finally {
       connectButton.disabled = false;
     }
-  });
+  }
+  connectButton.addEventListener('click', connect);
+  if (savedToken) connect();
 })();
 </script></html>`));
 app.get("/health", (_req, res) => res.json({ ok: true }));
