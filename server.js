@@ -1,0 +1,65 @@
+import express from "express";
+import multer from "multer";
+import crypto from "node:crypto";
+
+const app = express();
+const port = process.env.PORT || 10000;
+const token = process.env.BRIDGE_TOKEN;
+if (!token) {
+  console.error("BRIDGE_TOKEN environment variable is required");
+  process.exit(1);
+}
+app.use(express.json({ limit: "32kb" }));
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 8 * 1024 * 1024, files: 1 },
+  fileFilter: (_req, file, cb) => {
+    const ok = ["image/png", "image/jpeg"].includes(file.mimetype);
+    cb(ok ? null : new Error("Only PNG and JPEG images are accepted"), ok);
+  }
+});
+let latestImage = null;
+let pendingCommand = null;
+let lastAck = null;
+
+function auth(req, res, next) {
+  const supplied = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
+  if (!supplied || !crypto.timingSafeEqual(Buffer.from(supplied), Buffer.from(token))) {
+    return res.status(401).json({ error: "Unauthorized" });
+  }
+  next();
+}
+app.get("/", (_req, res) => res.type("html").send(`<!doctype html><html lang="ru"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tank AI Bridge</title><style>body{font:16px system-ui;background:#111;color:#eee;margin:20px}input,button{padding:10px;margin:5px;background:#222;color:#fff;border:1px solid #555;border-radius:8px}img{max-width:100%;height:auto}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style><h2>Tank AI Bridge</h2><p>Панель локального моста. Вставь токен, чтобы просмотреть последний снимок.</p><input id="t" placeholder="BRIDGE_TOKEN" style="width:90%"><button onclick="load()">Подключить</button><p id="status">Не подключено</p><img id="shot"><pre id="info"></pre><script>async function load(){let t=document.querySelector('#t').value;let r=await fetch('/api/latest',{headers:{Authorization:'Bearer '+t}});if(!r.ok){status.textContent='Ошибка: '+r.status;return}let j=await r.json();status.textContent=j.image?'Снимок получен: '+j.receivedAt:'Снимков пока нет';if(j.image)shot.src=j.image;info.textContent=JSON.stringify({pendingCommand:j.pendingCommand,lastAck:j.lastAck},null,2)}</script></html>`));
+app.get("/health", (_req, res) => res.json({ ok: true }));
+app.post("/api/screenshot", auth, upload.single("image"), (req, res) => {
+  if (!req.file) return res.status(400).json({ error: "Attach PNG/JPEG as multipart field 'image'" });
+  latestImage = { mime: req.file.mimetype, data: req.file.buffer.toString("base64"), receivedAt: new Date().toISOString() };
+  res.json({ ok: true, receivedAt: latestImage.receivedAt });
+});
+app.get("/api/latest", auth, (_req, res) => {
+  res.json({
+    image: latestImage ? `data:${latestImage.mime};base64,${latestImage.data}` : null,
+    receivedAt: latestImage?.receivedAt || null,
+    pendingCommand,
+    lastAck
+  });
+});
+app.post("/api/command", auth, (req, res) => {
+  if (pendingCommand) return res.status(409).json({ error: "A command is already pending" });
+  const c = req.body || {};
+  if (c.type === "tap" && Number.isFinite(c.x) && Number.isFinite(c.y)) {
+    pendingCommand = { id: crypto.randomUUID(), type: "tap", x: Math.round(c.x), y: Math.round(c.y) };
+  } else if (c.type === "swipe" && [c.x1,c.y1,c.x2,c.y2].every(Number.isFinite)) {
+    pendingCommand = { id: crypto.randomUUID(), type: "swipe", x1:Math.round(c.x1), y1:Math.round(c.y1), x2:Math.round(c.x2), y2:Math.round(c.y2), durationMs:Math.min(1500,Math.max(100,Number(c.durationMs)||300)) };
+  } else return res.status(400).json({ error: "Use tap{x,y} or swipe{x1,y1,x2,y2,durationMs?}" });
+  res.status(201).json({ ok: true, command: pendingCommand });
+});
+app.get("/api/command/next", auth, (_req, res) => res.json({ command: pendingCommand }));
+app.post("/api/command/ack", auth, (req, res) => {
+  if (!pendingCommand || req.body?.id !== pendingCommand.id) return res.status(404).json({ error: "Command not found" });
+  lastAck = { id: pendingCommand.id, status: req.body.status === "done" ? "done" : "failed", at: new Date().toISOString() };
+  pendingCommand = null;
+  res.json({ ok: true, lastAck });
+});
+app.use((err, _req, res, _next) => res.status(err instanceof multer.MulterError ? 413 : 400).json({ error: err.message || "Bad request" }));
+app.listen(port, "0.0.0.0", () => console.log(`Tank AI Bridge listening on ${port}`));
