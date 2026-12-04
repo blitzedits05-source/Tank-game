@@ -24,7 +24,9 @@ let lastAck = null;
 
 function auth(req, res, next) {
   const supplied = (req.headers.authorization || "").replace(/^Bearer\s+/i, "");
-  if (!supplied || !crypto.timingSafeEqual(Buffer.from(supplied), Buffer.from(token))) {
+  const a = Buffer.from(supplied);
+  const b = Buffer.from(token);
+  if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
     return res.status(401).json({ error: "Unauthorized" });
   }
   next();
