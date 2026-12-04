@@ -44,8 +44,9 @@ app.get("/", (_req, res) => res.type("html").send(`<!doctype html><html lang="ru
   async function connect() {
     const t = tokenInput.value.trim();
     if (!t) { statusEl.textContent = 'Вставь токен'; return; }
+    localStorage.setItem('tankBridgeToken', t);
     connectButton.disabled = true;
-    statusEl.textContent = 'Подключение...';
+    statusEl.textContent = 'Токен сохранён. Подключение...';
     try {
       const response = await fetch('/api/latest', {
         method: 'GET',
@@ -53,11 +54,9 @@ app.get("/", (_req, res) => res.type("html").send(`<!doctype html><html lang="ru
         cache: 'no-store'
       });
       if (!response.ok) {
-        localStorage.removeItem('tankBridgeToken');
-        statusEl.textContent = 'Ошибка подключения: HTTP ' + response.status;
+        statusEl.textContent = 'Токен сохранён, ошибка подключения: HTTP ' + response.status;
         return;
       }
-      localStorage.setItem('tankBridgeToken', t);
       const data = await response.json();
       statusEl.textContent = data.image ? 'Снимок получен: ' + data.receivedAt : 'Подключено. Снимков пока нет';
       if (data.image) shotEl.src = data.image;
