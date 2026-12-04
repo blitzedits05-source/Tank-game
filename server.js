@@ -31,7 +31,40 @@ function auth(req, res, next) {
   }
   next();
 }
-app.get("/", (_req, res) => res.type("html").send(`<!doctype html><html lang="ru"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tank AI Bridge</title><style>body{font:16px system-ui;background:#111;color:#eee;margin:20px}input,button{padding:10px;margin:5px;background:#222;color:#fff;border:1px solid #555;border-radius:8px}img{max-width:100%;height:auto}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style><h2>Tank AI Bridge</h2><p>Панель локального моста. Вставь токен, чтобы просмотреть последний снимок.</p><input id="t" placeholder="BRIDGE_TOKEN" style="width:90%"><button onclick="load()">Подключить</button><p id="status">Не подключено</p><img id="shot"><pre id="info"></pre><script>async function load(){let t=document.querySelector('#t').value;let r=await fetch('/api/latest',{headers:{Authorization:'Bearer '+t}});if(!r.ok){status.textContent='Ошибка: '+r.status;return}let j=await r.json();status.textContent=j.image?'Снимок получен: '+j.receivedAt:'Снимков пока нет';if(j.image)shot.src=j.image;info.textContent=JSON.stringify({pendingCommand:j.pendingCommand,lastAck:j.lastAck},null,2)}</script></html>`));
+app.get("/", (_req, res) => res.type("html").send(`<!doctype html><html lang="ru"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Tank AI Bridge</title><style>body{font:16px system-ui;background:#111;color:#eee;margin:20px}input,button{padding:10px;margin:5px;background:#222;color:#fff;border:1px solid #555;border-radius:8px}img{max-width:100%;height:auto}pre{white-space:pre-wrap;overflow-wrap:anywhere}</style><h2>Tank AI Bridge</h2><p>Панель локального моста. Вставь токен, чтобы просмотреть последний снимок.</p><input id="t" placeholder="BRIDGE_TOKEN" style="width:90%"><button id="connectBtn" type="button">Подключить</button><p id="status">Не подключено</p><img id="shot"><pre id="info"></pre><script>
+(() => {
+  const tokenInput = document.getElementById('t');
+  const connectButton = document.getElementById('connectBtn');
+  const statusEl = document.getElementById('status');
+  const shotEl = document.getElementById('shot');
+  const infoEl = document.getElementById('info');
+  connectButton.addEventListener('click', async () => {
+    const t = tokenInput.value.trim();
+    if (!t) { statusEl.textContent = 'Вставь токен'; return; }
+    connectButton.disabled = true;
+    statusEl.textContent = 'Подключение...';
+    try {
+      const response = await fetch('/api/latest', {
+        method: 'GET',
+        headers: { 'Authorization': 'Bearer ' + t },
+        cache: 'no-store'
+      });
+      if (!response.ok) {
+        statusEl.textContent = 'Ошибка подключения: HTTP ' + response.status;
+        return;
+      }
+      const data = await response.json();
+      statusEl.textContent = data.image ? 'Снимок получен: ' + data.receivedAt : 'Подключено. Снимков пока нет';
+      if (data.image) shotEl.src = data.image;
+      infoEl.textContent = JSON.stringify({ pendingCommand: data.pendingCommand, lastAck: data.lastAck }, null, 2);
+    } catch (error) {
+      statusEl.textContent = 'Ошибка сети: ' + (error && error.message ? error.message : 'не удалось связаться с сервером');
+    } finally {
+      connectButton.disabled = false;
+    }
+  });
+})();
+</script></html>`));
 app.get("/health", (_req, res) => res.json({ ok: true }));
 app.post("/api/screenshot", auth, upload.single("image"), (req, res) => {
   if (!req.file) return res.status(400).json({ error: "Attach PNG/JPEG as multipart field 'image'" });
