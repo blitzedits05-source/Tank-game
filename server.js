@@ -83,6 +83,53 @@ app.post("/api/screenshot-raw", auth, express.raw({ type: ["image/png", "image/j
   latestImage = { mime, data: req.body.toString("base64"), receivedAt: new Date().toISOString() };
   res.json({ ok: true, receivedAt: latestImage.receivedAt });
 });
+app.post("/api/analyze", auth, async (_req, res) => {
+  if (!latestImage) return res.status(404).json({ error: "No screenshot received yet" });
+  const apiKey = process.env.OPENAI_API_KEY;
+  if (!apiKey) return res.status(503).json({ error: "OPENAI_API_KEY is not configured on the server" });
+
+  try {
+    const imageUrl = `data:${latestImage.mime};base64,${latestImage.data}`;
+    const response = await fetch("https://api.openai.com/v1/responses", {
+      method: "POST",
+      headers: {
+        "Authorization": `Bearer ${apiKey}`,
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({
+        model: process.env.OPENAI_MODEL || "gpt-4.1-mini",
+        instructions: "Ты — игровой помощник Blitz AI. Анализируй скриншот игры World of Tanks Blitz. Кратко опиши, что видно, положение игрока, ближайшие угрозы и безопасное следующее действие. Не выдумывай детали, которых не видно. Не выполняй действия сам.",
+        input: [{
+          role: "user",
+          content: [
+            { type: "input_text", text: "Проанализируй этот последний скриншот игры. Дай короткий и конкретный совет на русском." },
+            { type: "input_image", image_url: imageUrl, detail: "high" }
+          ]
+        }],
+        max_output_tokens: 350
+      })
+    });
+
+    const data = await response.json();
+    if (!response.ok) {
+      console.error("OpenAI API error:", response.status, data?.error?.message || "unknown error");
+      return res.status(502).json({ error: "OpenAI API request failed", status: response.status, details: data?.error?.message || "Unknown API error" });
+    }
+
+    const analysis = (data.output || [])
+      .flatMap(item => item.content || [])
+      .filter(item => item.type === "output_text")
+      .map(item => item.text)
+      .join("\\n")
+      .trim();
+
+    if (!analysis) return res.status(502).json({ error: "OpenAI returned no text", responseId: data.id || null });
+    res.json({ ok: true, model: process.env.OPENAI_MODEL || "gpt-4.1-mini", analysis, receivedAt: latestImage.receivedAt });
+  } catch (error) {
+    console.error("Screenshot analysis failed:", error?.message || error);
+    res.status(502).json({ error: "Could not analyze screenshot" });
+  }
+});
 app.get("/api/latest", auth, (_req, res) => {
   res.json({
     image: latestImage ? `data:${latestImage.mime};base64,${latestImage.data}` : null,
